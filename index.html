@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PetNourish – Map-First MVP</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+  <!-- Leaflet (OpenStreetMap UI) -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Leaflet Routing Machine (Blue/Red routing via OSRM) -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css"
+  />
+  <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
+
+  <!-- Your CSS -->
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- Falling leaves background -->
+  <div class="leaf-layer" aria-hidden="true">
+    <div class="leaf">🍃</div><div class="leaf">🍂</div><div class="leaf">🍁</div>
+    <div class="leaf">🍃</div><div class="leaf">🍂</div><div class="leaf">🍁</div>
+    <div class="leaf">🍃</div><div class="leaf">🍂</div><div class="leaf">🍁</div>
+    <div class="leaf">🍃</div><div class="leaf">🍂</div><div class="leaf">🍁</div>
+  </div>
+
+  <!-- GPS permission overlay (force map-first) -->
+  <div class="gps-overlay" id="gps-overlay" role="dialog" aria-modal="true">
+    <div class="gps-card">
+      <div class="gps-badge">📍 Location required (MVP)</div>
+      <h2>Enable GPS to see nearby pet stores & animal hospitals</h2>
+      <p class="subtitle" style="margin-top:8px;">
+        This app is map-first: we show nearby places immediately using OpenStreetMap data.
+      </p>
+
+      <div class="gps-actions">
+        <button class="btn btn-primary" id="btn-allow-gps" type="button">
+          Allow GPS & Open Map
+        </button>
+        <button class="btn btn-secondary" id="btn-skip-gps" type="button">
+          Continue (demo location)
+        </button>
+      </div>
+
+      <p class="helper-text" style="margin-top:10px;">
+        Concept demo only — location is used only inside your browser session.
+      </p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="logo-circle"><span class="logo-paw">🐾</span></div>
+        <div class="brand-text">
+          <h1>PetNourish</h1>
+          <p>Map-first pet food & care finder</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <!-- Dark mode toggle -->
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle dark mode">
+          <span class="theme-toggle__icon">🌙</span>
+          <span class="theme-toggle__label">Dark</span>
+          <span class="theme-toggle__pill">
+            <span class="theme-toggle__thumb"></span>
+          </span>
+        </button>
+
+        <!-- Account / concept login -->
+        <div class="account-wrapper">
+          <button class="account-btn" id="account-btn" type="button">
+            <span class="account-avatar">👤</span>
+            <span class="account-text">
+              <span class="account-label">Account</span>
+              <span class="account-name" id="account-name">Guest</span>
+            </span>
+          </button>
+
+          <div class="account-menu" id="account-menu">
+            <p class="account-menu-title">Current user</p>
+            <p class="account-menu-name" id="account-menu-name">Guest</p>
+            <button type="button" class="account-menu-item" id="switch-user-btn">
+              Log out / Switch user
+            </button>
+            <p class="account-menu-helper">
+              Concept-only login. No real accounts.
+            </p>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="top-tabs" aria-label="Primary navigation">
+      <button class="tab-btn tab-btn--active" id="tab-map" type="button">🗺️ Map</button>
+      <button class="tab-btn" id="tab-food" type="button">🍽️ Food & Price</button>
+      <button class="tab-btn" id="tab-care" type="button">🧑‍🦯 Care Help</button>
+    </nav>
+
+    <main class="app-main--single">
+
+      <!-- =========================
+           VIEW: MAP
+           ========================= -->
+      <section class="view view--active" id="view-map">
+        <div class="map-wrap">
+
+          <!-- Map canvas (Leaflet attaches here) -->
+          <div id="map" class="map-canvas" aria-label="OpenStreetMap map"></div>
+
+          <!-- Exit fullscreen -->
+          <button class="map-exit" id="btn-exit-fullscreen" type="button" aria-label="Exit fullscreen">✕</button>
+
+          <!-- Floating map buttons -->
+          <div class="map-fab-stack" aria-label="Map controls">
+            <button class="map-fab" id="btn-my-location" type="button" title="My location">🎯</button>
+            <button class="map-fab" id="btn-fullscreen" type="button" title="Fullscreen map">⤢</button>
+          </div>
+
+          <!-- Bottom sheet (Google Maps-ish) -->
+          <div class="bottom-sheet" role="region" aria-label="Route planner and suggestions">
+            <div class="sheet-grab" aria-hidden="true"></div>
+
+            <div class="sheet-head">
+              <div>
+                <h3 class="sheet-title">Where you wanna go?</h3>
+                <p class="sheet-subtitle">
+                  Choose a destination — we’ll draw <span class="legend-blue">BLUE</span> route,
+                  add a <b>fake traffic</b> highlight in <b>YELLOW</b> under it, and suggest stops.
+                </p>
+              </div>
+              <div class="sheet-actions">
+                <button class="btn btn-secondary" id="btn-clear-route" type="button">Clear</button>
+                <button class="btn btn-primary" id="btn-start-route" type="button">Start Route</button>
+              </div>
+            </div>
+
+            <div class="sheet-body">
+
+              <!-- Destination search -->
+              <div class="search-row">
+                <div class="form-group" style="flex:1;">
+                  <label for="dest-input">Destination</label>
+                  <input id="dest-input" type="text" placeholder="e.g. Ben Thanh Market, District 1" />
+                </div>
+                <button class="btn btn-secondary" id="btn-dest-search" type="button">Search</button>
+              </div>
+
+              <!-- Search results list -->
+              <div class="search-results" id="search-results"></div>
+
+              <!-- Suggested stops -->
+              <div class="stops-panel">
+                <div class="stops-header">
+                  <h3 class="stops-title">Suggested along the way</h3>
+                  <div class="stops-legend">
+                    <span><span class="legend-dot legend-dot--shop"></span> Pet store</span>
+                    <span><span class="legend-dot legend-dot--vet"></span> Animal hospital</span>
+                  </div>
+                </div>
+
+                <p class="helper-text" id="stops-helper">
+                  Once you set a destination, we’ll recommend places along the route.
+                </p>
+
+                <div class="stops-list" id="stops-list"></div>
+
+                <div class="traffic-note">
+                  <span class="traffic-pill">🟨 Fake Traffic Layer (Option A)</span>
+                  <span class="traffic-text">
+                    Yellow is a concept highlight under the blue route (not real traffic data).
+                  </span>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================
+           VIEW: FOOD & PRICE
+           (simple demo shell – you said we can remake like before later)
+           ========================= -->
+      <section class="view" id="view-food">
+
+        <section class="card">
+          <div class="card-header-row">
+            <div>
+              <h2>Pet Food & Price</h2>
+              <p class="subtitle">
+                Browse demo foods and price ranges. Likes/Loves are concept-only.
+              </p>
+            </div>
+            <div>
+              <button class="btn btn-primary" id="btn-open-profile" type="button">
+                Add pet profile (optional)
+              </button>
+              <div id="profile-summary"></div>
+            </div>
+          </div>
+
+          <div class="food-controls">
+            <div class="form-group">
+              <label for="food-search">Search food</label>
+              <input id="food-search" type="text" placeholder="Try: sensitive, senior, salmon..." />
+            </div>
+
+            <div class="form-group">
+              <label for="food-species">Species</label>
+              <select id="food-species">
+                <option value="any" selected>Any</option>
+                <option value="dog">Dog</option>
+                <option value="cat">Cat</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="food-budget">Budget</label>
+              <select id="food-budget">
+                <option value="any" selected>Any</option>
+                <option value="value">Value</option>
+                <option value="mid">Mid-range</option>
+                <option value="premium">Premium</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="food-grid" id="food-grid"></div>
+
+          <p class="helper-text" style="margin-top:10px;">
+            Next step: We can restore the “old style” flow: Pet Profile → Recommendations → Details → Comparison.
+          </p>
+        </section>
+      </section>
+
+      <!-- =========================
+           VIEW: CARE HELP
+           ========================= -->
+      <section class="view" id="view-care">
+        <section class="card">
+          <h2>Care Help (Optional Feature)</h2>
+          <p class="subtitle">
+            When you’re busy or travelling, this section helps find pet sitters (concept).
+          </p>
+
+          <div class="sitters-form">
+            <div class="form-group">
+              <label for="sitters-type">Service type</label>
+              <select id="sitters-type">
+                <option value="any" selected>Any</option>
+                <option value="boarding">Boarding (at sitter’s place)</option>
+                <option value="home-visit">Home visit (at my place)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="sitters-location">Your area / suburb</label>
+              <input type="text" id="sitters-location" placeholder="e.g. District 1, Saigon" />
+            </div>
+
+            <button class="btn btn-secondary sitters-search-btn" type="button" id="sitters-search-btn">
+              Find sitters (concept)
+            </button>
+          </div>
+
+          <div class="sitters-list" id="sitters-list">
+            <p class="helper-text">
+              (Optional) We can connect this to map pins later. For now, MVP focus is the Map + Places + Route.
+            </p>
+          </div>
+        </section>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Pet Profile Modal -->
+  <div class="modal" id="profile-modal" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="Pet profile modal">
+      <div class="modal-head">
+        <h2 style="margin:0;">Pet Profile</h2>
+        <button class="icon-btn" id="btn-close-profile" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <p class="subtitle" style="margin-top:8px;">
+        Optional: helps personalize food recommendations later.
+      </p>
+
+      <form id="pet-form" autocomplete="off">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="petName">Pet name</label>
+            <input type="text" id="petName" placeholder="e.g. Mochi" />
+          </div>
+
+          <div class="form-group">
+            <label for="species">Species</label>
+            <select id="species">
+              <option value="dog">Dog</option>
+              <option value="cat">Cat</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="ageCategory">Age</label>
+            <select id="ageCategory">
+              <option value="puppy">Puppy / Kitten</option>
+              <option value="adult" selected>Adult</option>
+              <option value="senior">Senior</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="weight">Weight (kg)</label>
+            <input type="number" id="weight" min="0.5" step="0.1" placeholder="e.g. 5.5" />
+            <p class="input-error" id="weight-error" hidden>
+              Please enter a valid weight (kg) greater than 0.
+            </p>
+          </div>
+
+          <div class="form-group">
+            <label for="activity">Activity level</label>
+            <select id="activity">
+              <option value="low">Low</option>
+              <option value="normal" selected>Normal</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="health">Health focus</label>
+            <select id="health">
+              <option value="none">No special needs</option>
+              <option value="sensitive">Sensitive stomach / skin</option>
+              <option value="weight">Weight control</option>
+              <option value="allergy">Grain / ingredient allergy</option>
+            </select>
+          </div>
+
+          <div class="form-group" style="grid-column: 1 / -1;">
+            <label for="budget">Budget</label>
+            <select id="budget">
+              <option value="any">Any</option>
+              <option value="value">Value</option>
+              <option value="mid" selected>Mid-range</option>
+              <option value="premium">Premium</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn btn-secondary" id="btn-cancel-profile" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" aria-live="polite"></div>
+
+  <!-- Your JS -->
+  <script src="script.js"></script>
+</body>
+</html>
